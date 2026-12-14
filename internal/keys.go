@@ -9,6 +9,7 @@ type ContextKey string
 // A collection of context keys.
 const (
 	KeyFactory       ContextKey = "factory"
+	KeyCtxFactories  ContextKey = "ctxFactories"
 	KeyLabels        ContextKey = "labels"
 	KeyFields        ContextKey = "fields"
 	KeyTable         ContextKey = "table"

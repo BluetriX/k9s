@@ -638,6 +638,7 @@ func (b *Browser) setNamespace(ns string) {
 
 func (b *Browser) defaultContext() context.Context {
 	ctx := context.WithValue(context.Background(), internal.KeyFactory, b.app.factory)
+	ctx = context.WithValue(ctx, internal.KeyCtxFactories, b.app.ctxFactories)
 	ctx = context.WithValue(ctx, internal.KeyGVR, b.GVR())
 	ctx = context.WithValue(ctx, internal.KeyPath, b.Path)
 	if internal.IsLabelSelector(b.CmdBuff().GetText()) {

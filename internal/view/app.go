@@ -5,11 +5,13 @@ package view
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
 	"os"
 	"os/signal"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -48,6 +50,7 @@ type App struct {
 	Content       *PageStack
 	command       *Command
 	factory       *watch.Factory
+	ctxFactories  *watch.ContextFactories
 	cancelFn      context.CancelFunc
 	clusterModel  *model.ClusterInfo
 	cmdHistory    *model.History
@@ -65,6 +68,7 @@ func NewApp(cfg *config.Config) *App {
 		cmdHistory:    model.NewHistory(model.MaxHistory),
 		filterHistory: model.NewHistory(model.MaxHistory),
 		Content:       NewPageStack(),
+		ctxFactories:  watch.NewContextFactories(),
 	}
 	a.ReloadStyles()
 
@@ -454,6 +458,8 @@ func (a *App) switchNS(ns string) error {
 		return err
 	}
 
+	a.ctxFactories.SetActiveNS(ns)
+
 	return a.factory.SetActiveNS(ns)
 }
 
@@ -521,6 +527,91 @@ func (a *App) switchContext(ci *cmd.Interpreter, force bool) error {
 	}
 
 	return nil
+}
+
+// useContexts activates several contexts at once. The first one becomes the
+// primary context, the others get their own connection and factory.
+func (a *App) useContexts(spec string) error {
+	names, err := a.resolveContexts(spec)
+	if err != nil {
+		return err
+	}
+	if len(names) == 1 {
+		a.ctxFactories.Reset(a.factory)
+		return useContext(a, names[0])
+	}
+
+	ns := a.Config.ActiveNamespace()
+	others := make(map[string]*watch.Factory, len(names)-1)
+	for _, name := range names[1:] {
+		if f, ok := a.ctxFactories.FactoryFor(name); ok && f != a.factory {
+			others[name] = f
+			continue
+		}
+		f, err := a.newContextFactory(name, ns)
+		if err != nil {
+			for _, f := range others {
+				f.Terminate()
+			}
+			return err
+		}
+		others[name] = f
+	}
+	// Register before switching, the new view picks the factories up on start.
+	a.ctxFactories.Set(names, a.factory, others)
+	if err := useContext(a, names[0]); err != nil {
+		a.ctxFactories.Reset(a.factory)
+		return err
+	}
+	a.Flash().Infof("Using contexts %s", strings.Join(names, ","))
+
+	return nil
+}
+
+// resolveContexts expands a context spec (a,b or *) into context names.
+func (a *App) resolveContexts(spec string) ([]string, error) {
+	all, err := a.contextNames()
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(spec) == "*" {
+		if len(all) == 0 {
+			return nil, errors.New("no contexts found")
+		}
+		slices.Sort(all)
+		return all, nil
+	}
+	var names []string
+	for n := range strings.SplitSeq(spec, ",") {
+		n = strings.TrimSpace(n)
+		if n == "" || slices.Contains(names, n) {
+			continue
+		}
+		if !slices.Contains(all, n) {
+			return nil, fmt.Errorf("context %q does not exist", n)
+		}
+		names = append(names, n)
+	}
+	if len(names) == 0 {
+		return nil, errors.New("no contexts given")
+	}
+
+	return names, nil
+}
+
+func (a *App) newContextFactory(name, ns string) (*watch.Factory, error) {
+	cfg := client.NewConfig(a.Conn().Config().Flags())
+	if err := cfg.SwitchContext(name); err != nil {
+		return nil, err
+	}
+	conn, err := client.InitConnection(cfg, slog.Default())
+	if err != nil {
+		return nil, fmt.Errorf("context %q: %w", name, err)
+	}
+	f := watch.NewFactory(conn)
+	f.Start(ns)
+
+	return f, nil
 }
 
 func (a *App) initFactory(ns string) {

@@ -5,6 +5,7 @@ package model
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"github.com/derailed/k9s/internal/dao"
 	"github.com/derailed/k9s/internal/model1"
 	"github.com/derailed/k9s/internal/slogs"
+	"github.com/derailed/k9s/internal/watch"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -275,6 +277,9 @@ func (t *Table) reconcile(ctx context.Context) error {
 		meta.DAO.SetIncludeObject(true)
 	}
 	ctx = context.WithValue(ctx, internal.KeyLabels, t.labelSelector)
+	if cf, ok := ctx.Value(internal.KeyCtxFactories).(*watch.ContextFactories); ok && cf.IsMulti() && t.instance == "" {
+		return t.reconcileMulti(ctx, meta, cf)
+	}
 	if t.instance == "" {
 		oo, err = t.list(ctx, meta.DAO)
 	} else {
@@ -321,4 +326,47 @@ func (t *Table) fireTableLoadFailed(err error) {
 	for _, l := range ll {
 		l.TableLoadFailed(err)
 	}
+}
+
+// reconcileMulti lists the resource in every active context and merges the
+// rows into one table with a leading CONTEXT column.
+func (t *Table) reconcileMulti(ctx context.Context, meta ResourceMeta, cf *watch.ContextFactories) error {
+	primary, _ := ctx.Value(internal.KeyFactory).(dao.Factory)
+	defer func() {
+		// The DAO is shared, leave it bound to the primary factory.
+		if primary != nil {
+			meta.DAO.Init(primary, t.gvr)
+		}
+	}()
+
+	r := meta.Renderer
+	r.SetViewSetting(t.vs)
+	var (
+		cc   []model1.ContextRows
+		errs []error
+	)
+	for _, name := range cf.Contexts() {
+		f, ok := cf.FactoryFor(name)
+		if !ok {
+			continue
+		}
+		cctx := context.WithValue(ctx, internal.KeyFactory, f)
+		cctx = context.WithValue(cctx, internal.KeyWithMetrics, f.Client().HasMetrics())
+		oo, err := t.list(cctx, meta.DAO)
+		if err != nil {
+			slog.Warn("Multi-context list failed",
+				slogs.Context, name,
+				slogs.GVR, t.gvr,
+				slogs.Error, err,
+			)
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+			continue
+		}
+		cc = append(cc, model1.ContextRows{Context: name, Objects: oo})
+	}
+	if len(cc) == 0 && len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+
+	return t.data.RenderMulti(ctx, r, cc)
 }

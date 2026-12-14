@@ -134,7 +134,7 @@ func (c *Context) useCtx(app *App, _ ui.Tabular, gvr *client.GVR, path string) {
 		slogs.GVR, gvr,
 		slogs.FQN, path,
 	)
-	if err := useContext(app, path); err != nil {
+	if err := app.useContexts(path); err != nil {
 		app.Flash().Err(err)
 		return
 	}
