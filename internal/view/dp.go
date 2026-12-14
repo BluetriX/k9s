@@ -88,7 +88,8 @@ func (d *Deploy) showPods(app *App, _ ui.Tabular, _ *client.GVR, fqn string) {
 
 func (d *Deploy) getInstance(fqn string) (*appsv1.Deployment, error) {
 	var dp dao.Deployment
-	dp.Init(d.App().factory, d.GVR())
+	f, fqn := d.App().factoryFor(fqn)
+	dp.Init(f, d.GVR())
 
 	return dp.GetInstance(fqn)
 }

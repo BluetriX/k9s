@@ -62,8 +62,9 @@ func (r *ReplicaSet) rollbackCmd(evt *tcell.EventKey) *tcell.EventKey {
 	dialog.ShowConfirm(&d, r.App().Content.Pages, "Rollback", msg, func() {
 		r.App().Flash().Infof("Rolling back %s %s", r.GVR(), path)
 		var drs dao.ReplicaSet
-		drs.Init(r.App().factory, r.GVR())
-		if err := drs.Rollback(path); err != nil {
+		f, fqn := r.App().factoryFor(path)
+		drs.Init(f, r.GVR())
+		if err := drs.Rollback(fqn); err != nil {
 			r.App().Flash().Err(err)
 		} else {
 			r.App().Flash().Infof("%s successfully rolled back", path)

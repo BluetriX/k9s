@@ -80,7 +80,7 @@ func (r *RestartExtender) restartCmd(*tcell.EventKey) *tcell.EventKey {
 }
 
 func (r *RestartExtender) restartRollout(ctx context.Context, path string, opts *metav1.PatchOptions) error {
-	res, err := dao.AccessorFor(r.App().factory, r.GVR())
+	res, path, err := r.App().accessorFor(r.GVR(), path)
 	if err != nil {
 		return err
 	}

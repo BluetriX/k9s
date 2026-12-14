@@ -49,6 +49,8 @@ type shellOpts struct {
 	binary            string
 	banner            string
 	args              []string
+	// context overrides the active context, e.g. for multi-context rows.
+	context string
 }
 
 func (s shellOpts) String() string {
@@ -73,7 +75,11 @@ func runK(a *App, opts *shellOpts) error {
 	if isInsecure := a.Conn().Config().Flags().Insecure; isInsecure != nil && *isInsecure {
 		args = append(args, "--insecure-skip-tls-verify")
 	}
-	args = append(args, "--context", a.Config.K9s.ActiveContextName())
+	ctx := a.Config.K9s.ActiveContextName()
+	if opts.context != "" {
+		ctx = opts.context
+	}
+	args = append(args, "--context", ctx)
 	if cfg := a.Conn().Config().Flags().KubeConfig; cfg != nil && *cfg != "" {
 		args = append(args, "--kubeconfig", *cfg)
 	}

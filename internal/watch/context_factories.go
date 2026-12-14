@@ -4,6 +4,7 @@
 package watch
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"sync"
@@ -15,6 +16,8 @@ type ContextFactories struct {
 	primary   string
 	contexts  []string
 	factories map[string]*Factory
+	filter    string
+	scoped    bool
 	mx        sync.RWMutex
 }
 
@@ -43,6 +46,9 @@ func (c *ContextFactories) Set(contexts []string, primary *Factory, others map[s
 	if len(contexts) > 0 {
 		c.primary = contexts[0]
 	}
+	if !slices.Contains(contexts, c.filter) {
+		c.filter = ""
+	}
 	c.mx.Unlock()
 
 	for _, f := range old {
@@ -58,7 +64,24 @@ func (c *ContextFactories) Reset(primary *Factory) {
 	c.Set(nil, primary, nil)
 }
 
-// IsMulti returns true if more than one context is active.
+// Scoped returns a registry limited to one context, e.g. for a drill-down
+// from a multi-context row. Its rows keep the context prefix.
+func (c *ContextFactories) Scoped(ctx string) (*ContextFactories, bool) {
+	f, ok := c.FactoryFor(ctx)
+	if !ok {
+		return nil, false
+	}
+
+	return &ContextFactories{
+		primary:   ctx,
+		contexts:  []string{ctx},
+		factories: map[string]*Factory{ctx: f},
+		scoped:    true,
+	}, true
+}
+
+// IsMulti returns true if more than one context is active or the registry is
+// scoped to a single context of a multi-context view.
 func (c *ContextFactories) IsMulti() bool {
 	if c == nil {
 		return false
@@ -66,7 +89,7 @@ func (c *ContextFactories) IsMulti() bool {
 	c.mx.RLock()
 	defer c.mx.RUnlock()
 
-	return len(c.contexts) > 1
+	return len(c.contexts) > 1 || (c.scoped && len(c.contexts) == 1)
 }
 
 // Primary returns the primary context name.
@@ -86,6 +109,42 @@ func (c *ContextFactories) Contexts() []string {
 	defer c.mx.RUnlock()
 
 	return slices.Clone(c.contexts)
+}
+
+// Active returns the contexts to list, honoring the context filter.
+func (c *ContextFactories) Active() []string {
+	if c == nil {
+		return nil
+	}
+	c.mx.RLock()
+	defer c.mx.RUnlock()
+
+	if c.filter != "" {
+		return []string{c.filter}
+	}
+
+	return slices.Clone(c.contexts)
+}
+
+// Filter returns the context filter, blank for all contexts.
+func (c *ContextFactories) Filter() string {
+	c.mx.RLock()
+	defer c.mx.RUnlock()
+
+	return c.filter
+}
+
+// SetFilter limits listings to one context, blank shows all contexts.
+func (c *ContextFactories) SetFilter(ctx string) error {
+	c.mx.Lock()
+	defer c.mx.Unlock()
+
+	if ctx != "" && !slices.Contains(c.contexts, ctx) {
+		return fmt.Errorf("context %q is not active", ctx)
+	}
+	c.filter = ctx
+
+	return nil
 }
 
 // FactoryFor returns the factory of a given context.

@@ -109,7 +109,7 @@ func (s *ScaleExtender) replicasFromReady(_ string) (string, error) {
 }
 
 func (s *ScaleExtender) replicasFromScaleSubresource(sel string) (string, error) {
-	res, err := dao.AccessorFor(s.App().factory, s.GVR())
+	res, sel, err := s.App().accessorFor(s.GVR(), sel)
 	if err != nil {
 		return "", err
 	}
@@ -216,7 +216,7 @@ func (s *ScaleExtender) dismissDialog() {
 }
 
 func (s *ScaleExtender) scale(ctx context.Context, path string, replicas int32) error {
-	res, err := dao.AccessorFor(s.App().factory, s.GVR())
+	res, path, err := s.App().accessorFor(s.GVR(), path)
 	if err != nil {
 		return err
 	}

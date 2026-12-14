@@ -67,7 +67,8 @@ func (j *Job) logOptions(prev bool) (*dao.LogOptions, error) {
 
 func (j *Job) getInstance(fqn string) (*batchv1.Job, error) {
 	var job dao.Job
-	job.Init(j.App().factory, client.JobGVR)
+	f, fqn := j.App().factoryFor(fqn)
+	job.Init(f, client.JobGVR)
 
 	return job.GetInstance(fqn)
 }

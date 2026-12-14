@@ -22,6 +22,7 @@ import (
 	"github.com/derailed/k9s/internal"
 	"github.com/derailed/k9s/internal/client"
 	"github.com/derailed/k9s/internal/config"
+	"github.com/derailed/k9s/internal/dao"
 	"github.com/derailed/k9s/internal/model"
 	"github.com/derailed/k9s/internal/slogs"
 	"github.com/derailed/k9s/internal/ui"
@@ -566,6 +567,49 @@ func (a *App) useContexts(spec string) error {
 	a.Flash().Infof("Using contexts %s", strings.Join(names, ","))
 
 	return nil
+}
+
+// factoryFor returns the factory of the context a row path belongs to and the
+// path without its context prefix. Plain paths resolve to the app factory.
+func (a *App) factoryFor(path string) (*watch.Factory, string) {
+	f, _, p := a.contextFor(path)
+
+	return f, p
+}
+
+// contextFor is like factoryFor but also returns the context name.
+func (a *App) contextFor(path string) (*watch.Factory, string, string) {
+	if a.ctxFactories.IsMulti() {
+		if name, p, ok := client.SplitContextPath(path, a.ctxFactories.Contexts()); ok {
+			if f, ok := a.ctxFactories.FactoryFor(name); ok && f != nil {
+				return f, name, p
+			}
+		}
+	}
+
+	return a.factory, a.Config.K9s.ActiveContextName(), path
+}
+
+// accessorFor returns an accessor bound to the context of a row path and the
+// path without its context prefix.
+func (a *App) accessorFor(gvr *client.GVR, path string) (dao.Accessor, string, error) {
+	f, p := a.factoryFor(path)
+	res, err := dao.AccessorFor(a.factory, gvr)
+	if err != nil {
+		return nil, "", err
+	}
+	if f != a.factory {
+		res = dao.FreshAccessor(res, f, gvr)
+	}
+
+	return res, p, nil
+}
+
+// plainPath strips the context prefix of a multi-context row path.
+func (a *App) plainPath(path string) string {
+	_, p := a.factoryFor(path)
+
+	return p
 }
 
 // resolveContexts expands a context spec (a,b or *) into context names.

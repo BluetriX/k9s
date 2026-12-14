@@ -97,7 +97,7 @@ func (c *Container) k9sEnv() Env {
 	path := c.GetTable().GetSelectedItem()
 	row := c.GetTable().GetSelectedRow(path)
 	env := defaultEnv(c.App().Conn().Config(), path, c.GetTable().GetModel().Peek().Header(), row)
-	env["NAMESPACE"], env["POD"] = client.Namespaced(c.GetTable().Path)
+	env["NAMESPACE"], env["POD"] = client.Namespaced(c.App().plainPath(c.GetTable().Path))
 
 	return env
 }
@@ -134,7 +134,7 @@ func (c *Container) showPFCmd(evt *tcell.EventKey) *tcell.EventKey {
 		return evt
 	}
 
-	if !c.App().factory.Forwarders().IsContainerForwarded(c.GetTable().Path, path) {
+	if f, fqn := c.App().factoryFor(c.GetTable().Path); !f.Forwarders().IsContainerForwarded(fqn, path) {
 		c.App().Flash().Errf("no port-forward defined")
 		return nil
 	}
@@ -199,7 +199,8 @@ func (c *Container) portFwdCmd(evt *tcell.EventKey) *tcell.EventKey {
 		return evt
 	}
 
-	if _, ok := c.App().factory.ForwarderFor(fwFQN(c.GetTable().Path, path)); ok {
+	f, fqn := c.App().factoryFor(c.GetTable().Path)
+	if _, ok := f.ForwarderFor(fwFQN(fqn, path)); ok {
 		c.App().Flash().Errf("A port-forward already exists on container %s", c.GetTable().Path)
 		return nil
 	}
@@ -242,7 +243,7 @@ func locateContainer(co string, cc []v1.Container) (*v1.Container, error) {
 }
 
 func (c *Container) listForwardable(path string) (port.ContainerPortSpecs, map[string]string, bool) {
-	po, err := fetchPod(c.App().factory, c.GetTable().Path)
+	po, err := fetchPod(c.App().factoryFor(c.GetTable().Path))
 	if err != nil {
 		return nil, nil, false
 	}

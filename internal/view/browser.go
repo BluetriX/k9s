@@ -24,6 +24,7 @@ import (
 	"github.com/derailed/k9s/internal/ui"
 	"github.com/derailed/k9s/internal/ui/dialog"
 	"github.com/derailed/k9s/internal/view/cmd"
+	"github.com/derailed/k9s/internal/watch"
 	"github.com/derailed/tcell/v2"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -266,12 +267,40 @@ func (b *Browser) prepareContext() context.Context {
 	}
 	if path, ok := ctx.Value(internal.KeyPath).(string); ok && path != "" {
 		b.Path = path
+		ctx = b.scopeContext(ctx, path)
 	}
 	b.mx.Lock()
 	b.SetContext(ctx)
 	b.mx.Unlock()
 
 	return ctx
+}
+
+// scopeContext limits a drill-down from a multi-context row to the row's
+// context: the parent path loses its prefix, the rows keep theirs.
+func (b *Browser) scopeContext(ctx context.Context, path string) context.Context {
+	cf := b.app.ctxFactories
+	if !cf.IsMulti() {
+		return ctx
+	}
+	name, p, ok := client.SplitContextPath(path, cf.Contexts())
+	if !ok {
+		return ctx
+	}
+	scoped, ok := cf.Scoped(name)
+	if !ok {
+		return ctx
+	}
+	f, _ := cf.FactoryFor(name)
+	ctx = context.WithValue(ctx, internal.KeyPath, p)
+	ctx = context.WithValue(ctx, internal.KeyFactory, f)
+	ctx = context.WithValue(ctx, internal.KeyWithMetrics, f.Client().HasMetrics())
+	// Container rows are plain names, actions resolve the context via b.Path.
+	if b.GVR() == client.CoGVR {
+		return context.WithValue(ctx, internal.KeyCtxFactories, (*watch.ContextFactories)(nil))
+	}
+
+	return context.WithValue(ctx, internal.KeyCtxFactories, scoped)
 }
 
 func (b *Browser) refresh() {
@@ -560,6 +589,7 @@ func editRes(app *App, gvr *client.GVR, path string) error {
 	if path == "" {
 		return fmt.Errorf("nothing selected %q", path)
 	}
+	f, ctxName, path := app.contextFor(path)
 	ns, n := client.Namespaced(path)
 	if n == "" {
 		return fmt.Errorf("missing resource name in path %q", path)
@@ -567,7 +597,7 @@ func editRes(app *App, gvr *client.GVR, path string) error {
 	if client.IsClusterScoped(ns) {
 		ns = client.BlankNamespace
 	}
-	if ok, err := app.Conn().CanI(ns, gvr, n, client.PatchAccess); !ok || err != nil {
+	if ok, err := f.Client().CanI(ns, gvr, n, client.PatchAccess); !ok || err != nil {
 		return fmt.Errorf("current user can't edit resource %s", gvr)
 	}
 
@@ -576,7 +606,7 @@ func editRes(app *App, gvr *client.GVR, path string) error {
 	if ns != client.BlankNamespace {
 		args = append(args, "-n", ns)
 	}
-	if err := runK(app, &shellOpts{clear: true, args: args}); err != nil {
+	if err := runK(app, &shellOpts{clear: true, args: args, context: ctxName}); err != nil {
 		app.Flash().Errf("Edit command failed: %s", err)
 	}
 
@@ -664,6 +694,7 @@ func (b *Browser) refreshActions() {
 
 	if b.app.ConOK() {
 		b.namespaceActions(aa)
+		b.contextActions(aa)
 		if !b.app.Config.IsReadOnly() {
 			if client.Can(b.meta.Verbs, "edit") {
 				aa.Add(ui.KeyE, ui.NewKeyActionWithOpts("Edit", b.editCmd,
@@ -744,6 +775,53 @@ func (b *Browser) namespaceActions(aa *ui.KeyActions) {
 			break
 		}
 	}
+}
+
+// contextActions binds Alt+number keys to filter a multi-context view by
+// context, like number keys do for namespaces.
+func (b *Browser) contextActions(aa *ui.KeyActions) {
+	cf := b.app.ctxFactories
+	if !cf.IsMulti() || b.GetTable().Path != "" {
+		return
+	}
+	aa.Add(ui.AltNumKeys[0], ui.NewKeyAction("all contexts", b.switchContextFilterCmd, true))
+	for i, name := range cf.Contexts() {
+		k, ok := ui.AltNumKeys[i+1]
+		if !ok {
+			break
+		}
+		aa.Add(k, ui.NewKeyAction(name, b.switchContextFilterCmd, true))
+	}
+}
+
+func (b *Browser) switchContextFilterCmd(evt *tcell.EventKey) *tcell.EventKey {
+	i, err := strconv.Atoi(string(evt.Rune()))
+	if err != nil {
+		return nil
+	}
+	cf := b.app.ctxFactories
+	var name string
+	if i > 0 {
+		cc := cf.Contexts()
+		if i > len(cc) {
+			return nil
+		}
+		name = cc[i-1]
+	}
+	if err := cf.SetFilter(name); err != nil {
+		b.app.Flash().Err(err)
+		return nil
+	}
+	if name == "" {
+		b.app.Flash().Infof("Viewing %s in all contexts...", b.GVR())
+	} else {
+		b.app.Flash().Infof("Viewing %s in context `%s`...", b.GVR(), name)
+	}
+	b.refresh()
+	b.SelectRow(1, 0, true)
+	b.app.UpdateClusterInfo()
+
+	return nil
 }
 
 func (b *Browser) simpleDelete(selections []string, msg string) {

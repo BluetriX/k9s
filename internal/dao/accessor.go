@@ -2,6 +2,7 @@ package dao
 
 import (
 	"log/slog"
+	"reflect"
 
 	"github.com/derailed/k9s/internal/client"
 	"github.com/derailed/k9s/internal/slogs"
@@ -53,4 +54,16 @@ func AccessorFor(f Factory, gvr *client.GVR) (Accessor, error) {
 	r.Init(f, gvr)
 
 	return r, nil
+}
+
+// FreshAccessor returns a new accessor of the same type as a, bound to f.
+// Registered accessors are shared, so a context-specific one must not reuse them.
+func FreshAccessor(a Accessor, f Factory, gvr *client.GVR) Accessor {
+	n, ok := reflect.New(reflect.TypeOf(a).Elem()).Interface().(Accessor)
+	if !ok {
+		n = new(Resource)
+	}
+	n.Init(f, gvr)
+
+	return n
 }

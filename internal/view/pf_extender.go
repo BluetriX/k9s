@@ -55,7 +55,7 @@ func (p *PortForwardExtender) portFwdCmd(evt *tcell.EventKey) *tcell.EventKey {
 		p.App().Flash().Err(err)
 		return nil
 	}
-	if err := ensurePodPortFwdAllowed(p.App().factory, podName); err != nil {
+	if err := ensurePodPortFwdAllowed(p.App().factoryFor(podName)); err != nil {
 		p.App().Flash().Err(err)
 		return nil
 	}
@@ -78,7 +78,7 @@ func (p *PortForwardExtender) showPFCmd(evt *tcell.EventKey) *tcell.EventKey {
 		return nil
 	}
 
-	if !p.App().factory.Forwarders().IsPodForwarded(podName) {
+	if f, fqn := p.App().factoryFor(podName); !f.Forwarders().IsPodForwarded(fqn) {
 		p.App().Flash().Errf("no port-forward defined")
 		return nil
 	}
@@ -92,17 +92,27 @@ func (p *PortForwardExtender) showPFCmd(evt *tcell.EventKey) *tcell.EventKey {
 	return nil
 }
 
+// fetchPodName returns the pod path of a row. Multi-context rows keep their
+// context prefix so later steps resolve the right factory.
 func (p *PortForwardExtender) fetchPodName(path string) (string, error) {
+	f, ctxName, fqn := p.App().contextFor(path)
 	res, err := dao.AccessorFor(p.App().factory, p.GVR())
 	if err != nil {
 		return "", err
+	}
+	if f != p.App().factory || fqn != path {
+		res = dao.FreshAccessor(res, f, p.GVR())
 	}
 	ctrl, ok := res.(dao.Controller)
 	if !ok {
 		return "", fmt.Errorf("expecting a controller resource for %q", p.GVR())
 	}
+	po, err := ctrl.Pod(fqn)
+	if err != nil || fqn == path {
+		return po, err
+	}
 
-	return ctrl.Pod(path)
+	return client.ContextPath(ctxName, po), nil
 }
 
 func (p *PortForwardExtender) portForwardContext(ctx context.Context) context.Context {
@@ -128,8 +138,8 @@ func ensurePodPortFwdAllowed(factory dao.Factory, podName string) error {
 	return nil
 }
 
-func runForward(v ResourceViewer, pf watch.Forwarder, f *portforward.PortForwarder) {
-	v.App().factory.AddForwarder(pf)
+func runForward(v ResourceViewer, fac *watch.Factory, pf watch.Forwarder, f *portforward.PortForwarder) {
+	fac.AddForwarder(pf)
 
 	v.App().QueueUpdateDraw(func() {
 		DismissPortForwards(v, v.App().Content.Pages)
@@ -140,7 +150,7 @@ func runForward(v ResourceViewer, pf watch.Forwarder, f *portforward.PortForward
 		v.App().Flash().Warnf("PortForward failed for %s: %s. Deleting!", pf.ID(), err)
 	}
 	v.App().QueueUpdateDraw(func() {
-		v.App().factory.DeleteForwarder(pf.ID())
+		fac.DeleteForwarder(pf.ID())
 		pf.SetActive(false)
 	})
 }
@@ -150,12 +160,13 @@ func startFwdCB(v ResourceViewer, path string, pts port.PortTunnels) error {
 		return err
 	}
 
+	fac, path := v.App().factoryFor(path)
 	tt := make([]string, 0, len(pts))
 	for _, pt := range pts {
-		if _, ok := v.App().factory.ForwarderFor(dao.PortForwardID(path, pt.Container, pt.PortMap())); ok {
+		if _, ok := fac.ForwarderFor(dao.PortForwardID(path, pt.Container, pt.PortMap())); ok {
 			return fmt.Errorf("port-forward is already active on pod %s", path)
 		}
-		pf := dao.NewPortForwarder(v.App().factory)
+		pf := dao.NewPortForwarder(fac)
 		fwd, err := pf.Start(path, pt)
 		if err != nil {
 			return err
@@ -164,7 +175,7 @@ func startFwdCB(v ResourceViewer, path string, pts port.PortTunnels) error {
 			slogs.PFID, pf.ID(),
 			slogs.PFTunnel, pt,
 		)
-		go runForward(v, pf, fwd)
+		go runForward(v, fac, pf, fwd)
 		tt = append(tt, pt.LocalPort)
 	}
 	if len(tt) == 1 {
@@ -177,7 +188,7 @@ func startFwdCB(v ResourceViewer, path string, pts port.PortTunnels) error {
 }
 
 func showFwdDialog(v ResourceViewer, path string, cb PortForwardCB) error {
-	mm, anns, err := fetchPodPorts(v.App().factory, path)
+	mm, anns, err := fetchPodPorts(v.App().factoryFor(path))
 	if err != nil {
 		return err
 	}

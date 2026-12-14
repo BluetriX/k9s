@@ -14,6 +14,7 @@ import (
 	"github.com/derailed/k9s/internal/client"
 	"github.com/derailed/k9s/internal/dao"
 	"github.com/derailed/k9s/internal/render"
+	"github.com/derailed/k9s/internal/watch"
 	"github.com/sahilm/fuzzy"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -27,6 +28,26 @@ func getMeta(ctx context.Context, gvr *client.GVR) (ResourceMeta, error) {
 	meta.DAO.Init(factory, gvr)
 
 	return meta, nil
+}
+
+// getMetaFor returns the resource meta for a row path. A multi-context path
+// gets a fresh DAO bound to its context and is returned without the prefix.
+// The returned context carries the matching factory.
+func getMetaFor(ctx context.Context, gvr *client.GVR, path string) (context.Context, ResourceMeta, string, error) {
+	if cf, ok := ctx.Value(internal.KeyCtxFactories).(*watch.ContextFactories); ok {
+		if name, p, ok := client.SplitContextPath(path, cf.Contexts()); ok {
+			f, ok := cf.FactoryFor(name)
+			if !ok {
+				return ctx, ResourceMeta{}, "", fmt.Errorf("context %q is not active", name)
+			}
+			meta := resourceMeta(gvr)
+			meta.DAO = dao.FreshAccessor(meta.DAO, f, gvr)
+			return context.WithValue(ctx, internal.KeyFactory, f), meta, p, nil
+		}
+	}
+	meta, err := getMeta(ctx, gvr)
+
+	return ctx, meta, path, err
 }
 
 func resourceMeta(gvr *client.GVR) ResourceMeta {

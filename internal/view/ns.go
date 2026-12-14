@@ -43,7 +43,7 @@ func (n *Namespace) bindKeys(aa *ui.KeyActions) {
 
 func (n *Namespace) switchNs(app *App, _ ui.Tabular, _ *client.GVR, path string) {
 	n.useNamespace(path)
-	_, ns := client.Namespaced(path)
+	_, ns := client.Namespaced(app.plainPath(path))
 	app.gotoResource(client.PodGVR.String()+" "+ns, "", false, true)
 }
 
@@ -58,7 +58,7 @@ func (n *Namespace) useNsCmd(*tcell.EventKey) *tcell.EventKey {
 }
 
 func (n *Namespace) useNamespace(fqn string) {
-	_, ns := client.Namespaced(fqn)
+	_, ns := client.Namespaced(n.App().plainPath(fqn))
 	if client.CleanseNamespace(n.App().Config.ActiveNamespace()) == ns {
 		return
 	}

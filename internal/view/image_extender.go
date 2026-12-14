@@ -164,7 +164,7 @@ func (s *ImageExtender) dismissDialog() {
 }
 
 func (s *ImageExtender) getPodSpec(path string) (*corev1.PodSpec, error) {
-	res, err := dao.AccessorFor(s.App().factory, s.GVR())
+	res, path, err := s.App().accessorFor(s.GVR(), path)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +177,7 @@ func (s *ImageExtender) getPodSpec(path string) (*corev1.PodSpec, error) {
 }
 
 func (s *ImageExtender) setImages(ctx context.Context, path string, imageSpecs dao.ImageSpecs) error {
-	res, err := dao.AccessorFor(s.App().factory, s.GVR())
+	res, path, err := s.App().accessorFor(s.GVR(), path)
 	if err != nil {
 		return err
 	}

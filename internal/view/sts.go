@@ -64,5 +64,5 @@ func (s *StatefulSet) showPods(app *App, _ ui.Tabular, _ *client.GVR, path strin
 func (s *StatefulSet) getInstance(path string) (*appsv1.StatefulSet, error) {
 	var sts dao.StatefulSet
 
-	return sts.GetInstance(s.App().factory, path)
+	return sts.GetInstance(s.App().factoryFor(path))
 }

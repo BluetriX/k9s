@@ -57,9 +57,10 @@ func (s *Service) bindKeys(aa *ui.KeyActions) {
 
 func (s *Service) showPods(a *App, _ ui.Tabular, _ *client.GVR, path string) {
 	var res dao.Service
-	res.Init(a.factory, s.GVR())
+	f, fqn := a.factoryFor(path)
+	res.Init(f, s.GVR())
 
-	svc, err := res.GetInstance(path)
+	svc, err := res.GetInstance(fqn)
 	if err != nil {
 		a.Flash().Err(err)
 		return

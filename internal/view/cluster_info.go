@@ -6,6 +6,7 @@ package view
 import (
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/derailed/k9s/internal/client"
 	"github.com/derailed/k9s/internal/config"
@@ -116,6 +117,12 @@ func (c *ClusterInfo) ClusterInfoChanged(prev, curr *model.ClusterMeta) {
 		c.layout()
 
 		context := curr.Context
+		if cf := c.app.ctxFactories; cf.IsMulti() {
+			context = strings.Join(cf.Contexts(), ",")
+			if f := cf.Filter(); f != "" {
+				context = fmt.Sprintf("%s [%s]", context, f)
+			}
+		}
 		if ic := ui.ROIndicator(c.app.Config.IsReadOnly(), c.app.Config.K9s.UI.NoIcons); ic != "" {
 			context += " " + ic
 		}

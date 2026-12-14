@@ -136,7 +136,7 @@ func (t *Table) Refresh(ctx context.Context) error {
 
 // Get returns a resource instance if found, else an error.
 func (t *Table) Get(ctx context.Context, path string) (runtime.Object, error) {
-	meta, err := getMeta(ctx, t.gvr)
+	ctx, meta, path, err := getMetaFor(ctx, t.gvr, path)
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +146,7 @@ func (t *Table) Get(ctx context.Context, path string) (runtime.Object, error) {
 
 // Delete deletes a resource.
 func (t *Table) Delete(ctx context.Context, path string, propagation *metav1.DeletionPropagation, grace dao.Grace) error {
-	meta, err := getMeta(ctx, t.gvr)
+	ctx, meta, path, err := getMetaFor(ctx, t.gvr, path)
 	if err != nil {
 		return err
 	}
@@ -331,28 +331,22 @@ func (t *Table) fireTableLoadFailed(err error) {
 // reconcileMulti lists the resource in every active context and merges the
 // rows into one table with a leading CONTEXT column.
 func (t *Table) reconcileMulti(ctx context.Context, meta ResourceMeta, cf *watch.ContextFactories) error {
-	primary, _ := ctx.Value(internal.KeyFactory).(dao.Factory)
-	defer func() {
-		// The DAO is shared, leave it bound to the primary factory.
-		if primary != nil {
-			meta.DAO.Init(primary, t.gvr)
-		}
-	}()
-
 	r := meta.Renderer
 	r.SetViewSetting(t.vs)
 	var (
 		cc   []model1.ContextRows
 		errs []error
 	)
-	for _, name := range cf.Contexts() {
+	for _, name := range cf.Active() {
 		f, ok := cf.FactoryFor(name)
 		if !ok {
 			continue
 		}
 		cctx := context.WithValue(ctx, internal.KeyFactory, f)
 		cctx = context.WithValue(cctx, internal.KeyWithMetrics, f.Client().HasMetrics())
-		oo, err := t.list(cctx, meta.DAO)
+		a := dao.FreshAccessor(meta.DAO, f, t.gvr)
+		a.SetIncludeObject(t.vs != nil)
+		oo, err := t.list(cctx, a)
 		if err != nil {
 			slog.Warn("Multi-context list failed",
 				slogs.Context, name,

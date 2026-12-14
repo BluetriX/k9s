@@ -139,7 +139,7 @@ func (p *Pod) logOptions(prev bool) (*dao.LogOptions, error) {
 		return nil, errors.New("you must provide a selection")
 	}
 
-	pod, err := fetchPod(p.App().factory, path)
+	pod, err := fetchPod(p.App().factoryFor(path))
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +166,7 @@ func (p *Pod) showNode(evt *tcell.EventKey) *tcell.EventKey {
 	if path == "" {
 		return evt
 	}
-	pod, err := fetchPod(p.App().factory, path)
+	pod, err := fetchPod(p.App().factoryFor(path))
 	if err != nil {
 		p.App().Flash().Err(err)
 		return nil
@@ -208,10 +208,15 @@ func (p *Pod) killCmd(evt *tcell.EventKey) *tcell.EventKey {
 	}
 	p.GetTable().ShowDeleted()
 	for _, path := range selections {
-		if err := nuker.Delete(context.Background(), path, nil, dao.NowGrace); err != nil {
+		f, fqn := p.App().factoryFor(path)
+		n := nuker
+		if f != p.App().factory {
+			n, _ = dao.FreshAccessor(res, f, p.GVR()).(dao.Nuker)
+		}
+		if err := n.Delete(context.Background(), fqn, nil, dao.NowGrace); err != nil {
 			p.App().Flash().Errf("Delete failed with %s", err)
 		} else {
-			p.App().factory.DeleteForwarder(path)
+			f.DeleteForwarder(fqn)
 		}
 		p.GetTable().DeleteMark(path)
 	}
@@ -226,7 +231,7 @@ func (p *Pod) shellCmd(evt *tcell.EventKey) *tcell.EventKey {
 		return evt
 	}
 
-	if !podIsRunning(p.App().factory, path) {
+	if !podIsRunning(p.App().factoryFor(path)) {
 		p.App().Flash().Errf("%s is not in a running state", path)
 		return nil
 	}
@@ -244,7 +249,7 @@ func (p *Pod) attachCmd(evt *tcell.EventKey) *tcell.EventKey {
 		return evt
 	}
 
-	if !podIsRunning(p.App().factory, path) {
+	if !podIsRunning(p.App().factoryFor(path)) {
 		p.App().Flash().Errf("%s is not in a happy state", path)
 		return nil
 	}
@@ -290,7 +295,8 @@ func (p *Pod) transferCmd(*tcell.EventKey) *tcell.EventKey {
 		return nil
 	}
 
-	ns, n := client.Namespaced(path)
+	f, ctxName, fqn := p.App().contextFor(path)
+	ns, n := client.Namespaced(fqn)
 	ack := func(args dialog.TransferArgs) bool {
 		local := args.To
 		if !args.Download {
@@ -317,13 +323,14 @@ func (p *Pod) transferCmd(*tcell.EventKey) *tcell.EventKey {
 		cliOpts := shellOpts{
 			background: true,
 			args:       opts,
+			context:    ctxName,
 		}
 		op := trUpload
 		if args.Download {
 			op = trDownload
 		}
 
-		fqn := path + ":" + args.CO
+		fqn := fqn + ":" + args.CO
 		if err := runK(p.App(), &cliOpts); err != nil {
 			p.App().cowCmd(err.Error())
 		} else {
@@ -332,7 +339,7 @@ func (p *Pod) transferCmd(*tcell.EventKey) *tcell.EventKey {
 		return true
 	}
 
-	pod, err := fetchPod(p.App().factory, path)
+	pod, err := fetchPod(f, fqn)
 	if err != nil {
 		p.App().Flash().Err(err)
 		return nil
@@ -362,7 +369,7 @@ func containerShellIn(a *App, comp model.Component, path, co string) error {
 		return nil
 	}
 
-	pod, err := fetchPod(a.factory, path)
+	pod, err := fetchPod(a.factoryFor(path))
 	if err != nil {
 		return err
 	}
@@ -402,19 +409,21 @@ func resumeShellIn(a *App, c model.Component, path, co string) {
 }
 
 func shellIn(a *App, fqn, co string) error {
-	platform, err := getPodOS(a.factory, fqn)
+	f, ctxName, fqn := a.contextFor(fqn)
+	platform, err := getPodOS(f, fqn)
 	if err != nil {
 		slog.Warn("OS detection failed (assuming linux)", slogs.Error, err)
 		platform = "linux"
 	}
 
-	args := computeShellArgs(fqn, co, a.Conn().Config().Flags(), platform)
+	args := computeShellArgs(fqn, co, f.Client().Config().Flags(), platform)
 	c := color.New(color.BgGreen).Add(color.FgBlack).Add(color.Bold)
 	return runK(a, &shellOpts{
-		clear:  true,
-		banner: c.Sprintf(bannerFmt, fqn, co),
-		args:   args},
-	)
+		clear:   true,
+		banner:  c.Sprintf(bannerFmt, fqn, co),
+		args:    args,
+		context: ctxName,
+	})
 }
 
 func containerAttachIn(a *App, comp model.Component, path, co string) error {
@@ -423,7 +432,7 @@ func containerAttachIn(a *App, comp model.Component, path, co string) error {
 		return nil
 	}
 
-	pod, err := fetchPod(a.factory, path)
+	pod, err := fetchPod(a.factoryFor(path))
 	if err != nil {
 		return err
 	}
@@ -452,9 +461,10 @@ func resumeAttachIn(a *App, c model.Component, path, co string) {
 }
 
 func attachIn(a *App, path, co string) {
-	args := buildShellArgs("attach", path, co, a.Conn().Config().Flags())
+	f, ctxName, path := a.contextFor(path)
+	args := buildShellArgs("attach", path, co, f.Client().Config().Flags())
 	c := color.New(color.BgGreen).Add(color.FgBlack).Add(color.Bold)
-	if err := runK(a, &shellOpts{clear: true, banner: c.Sprintf(bannerFmt, path, co), args: args}); err != nil {
+	if err := runK(a, &shellOpts{clear: true, banner: c.Sprintf(bannerFmt, path, co), args: args, context: ctxName}); err != nil {
 		a.Flash().Errf("Attach exec failed: %s", err)
 	}
 }

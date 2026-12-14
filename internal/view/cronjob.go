@@ -102,19 +102,18 @@ func (c *CronJob) triggerCmd(evt *tcell.EventKey) *tcell.EventKey {
 	}
 	d := c.App().Styles.Dialog()
 	dialog.ShowConfirm(&d, c.App().Content.Pages, "Confirm Job Trigger", msg, func() {
-		res, err := dao.AccessorFor(c.App().factory, c.GVR())
-		if err != nil {
-			c.App().Flash().Err(fmt.Errorf("no accessor for %q", c.GVR()))
-			return
-		}
-		runner, ok := res.(dao.Runnable)
-		if !ok {
-			c.App().Flash().Err(fmt.Errorf("expecting a job runner resource for %q", c.GVR()))
-			return
-		}
-
 		for _, fqn := range fqns {
-			if err := runner.Run(fqn); err != nil {
+			res, path, err := c.App().accessorFor(c.GVR(), fqn)
+			if err != nil {
+				c.App().Flash().Err(fmt.Errorf("no accessor for %q", c.GVR()))
+				return
+			}
+			runner, ok := res.(dao.Runnable)
+			if !ok {
+				c.App().Flash().Err(fmt.Errorf("expecting a job runner resource for %q", c.GVR()))
+				return
+			}
+			if err := runner.Run(path); err != nil {
 				c.App().Flash().Errf("CronJob trigger failed for %s: %v", fqn, err)
 			} else {
 				c.App().Flash().Infof("Triggered Job %s %s", c.GVR(), fqn)
@@ -160,7 +159,7 @@ func (c *CronJob) showSuspendDialog(cell *tview.TableCell, sel string) {
 		ctx, cancel := context.WithTimeout(context.Background(), c.App().Conn().Config().CallTimeout())
 		defer cancel()
 
-		res, err := dao.AccessorFor(c.App().factory, c.GVR())
+		res, path, err := c.App().accessorFor(c.GVR(), sel)
 		if err != nil {
 			c.App().Flash().Err(fmt.Errorf("no accessor for %q", c.GVR()))
 			return
@@ -172,7 +171,7 @@ func (c *CronJob) showSuspendDialog(cell *tview.TableCell, sel string) {
 			return
 		}
 
-		if err := cronJob.ToggleSuspend(ctx, sel); err != nil {
+		if err := cronJob.ToggleSuspend(ctx, path); err != nil {
 			c.App().Flash().Errf("Cronjob %s failed for %v", strings.ToLower(title), err)
 			return
 		}

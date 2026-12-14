@@ -154,17 +154,17 @@ func (n *Node) toggleCordonCmd(cordon bool) func(evt *tcell.EventKey) *tcell.Eve
 		}
 		d := n.App().Styles.Dialog()
 		dialog.ShowConfirm(&d, n.App().Content.Pages, title, msg, func() {
-			res, err := dao.AccessorFor(n.App().factory, n.GVR())
-			if err != nil {
-				n.App().Flash().Err(err)
-				return
-			}
-			m, ok := res.(dao.NodeMaintainer)
-			if !ok {
-				n.App().Flash().Err(fmt.Errorf("expecting a maintainer for %q", n.GVR()))
-				return
-			}
 			for _, s := range sels {
+				res, s, err := n.App().accessorFor(n.GVR(), s)
+				if err != nil {
+					n.App().Flash().Err(err)
+					return
+				}
+				m, ok := res.(dao.NodeMaintainer)
+				if !ok {
+					n.App().Flash().Err(fmt.Errorf("expecting a maintainer for %q", n.GVR()))
+					return
+				}
 				if err := m.ToggleCordon(s, cordon); err != nil {
 					n.App().Flash().Err(err)
 				}

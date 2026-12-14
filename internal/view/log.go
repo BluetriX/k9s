@@ -100,7 +100,9 @@ func (l *Log) Init(ctx context.Context) (err error) {
 	l.StylesChanged(l.app.Styles)
 	l.toggleFullScreen()
 
-	l.model.Init(l.app.factory)
+	f, path := l.app.factoryFor(l.model.GetPath())
+	l.model.LogOptions().Path = path
+	l.model.Init(f)
 	l.updateTitle()
 
 	l.follow = !l.app.Config.K9s.Logger.DisableAutoscroll

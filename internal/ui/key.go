@@ -3,7 +3,11 @@
 
 package ui
 
-import "github.com/derailed/tcell/v2"
+import (
+	"fmt"
+
+	"github.com/derailed/tcell/v2"
+)
 
 func init() {
 	initKeys()
@@ -18,6 +22,18 @@ func initKeys() {
 	initStdKeys()
 	initShiftKeys()
 	initShiftNumKeys()
+	initAltNumKeys()
+}
+
+// AltNumKeys tracks Alt+number keys, as computed by AsKey.
+var AltNumKeys = map[int]tcell.Key{}
+
+func initAltNumKeys() {
+	for i := range 10 {
+		k := tcell.Key(int16('0'+i) * int16(tcell.ModAlt))
+		AltNumKeys[i] = k
+		tcell.KeyNames[k] = fmt.Sprintf("Alt-%d", i)
+	}
 }
 
 // Defines numeric keys for container actions.
