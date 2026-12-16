@@ -42,7 +42,12 @@ func (Namespace) ColorerFunc() model1.ColorerFunc {
 		if re.Kind == model1.EventUpdate {
 			c = model1.StdColor
 		}
-		if strings.Contains(strings.TrimSpace(re.Row.Fields[0]), "*") {
+		// The name is not the first column in multi-context views.
+		idx, ok := h.IndexOf(colName, true)
+		if !ok || idx >= len(re.Row.Fields) {
+			idx = 0
+		}
+		if strings.Contains(strings.TrimSpace(re.Row.Fields[idx]), "*") {
 			c = model1.HighlightColor
 		}
 

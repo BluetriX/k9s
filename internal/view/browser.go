@@ -118,8 +118,17 @@ func (b *Browser) Init(ctx context.Context) error {
 	b.GetModel().SetRefreshRate(b.App().Config.K9s.RefreshDuration())
 
 	b.CmdBuff().SetSuggestionFn(b.suggestFilter())
+	b.SetOnSelect(b.focusContext)
 
 	return nil
+}
+
+// focusContext points the cluster info to the context of the selected row.
+func (b *Browser) focusContext() {
+	if top := b.app.Content.Top(); top != nil && top.Name() != b.Name() {
+		return
+	}
+	b.app.focusContext(b.GetSelectedItem(), b.Path)
 }
 
 // InCmdMode checks if prompt is active.
@@ -246,6 +255,7 @@ func (b *Browser) BufferActive(state bool, _ model.BufferKind) {
 		b.setUpdating(true)
 		defer b.setUpdating(false)
 		b.UpdateUI(cdata, mdata)
+		b.focusContext()
 		if b.GetRowCount() > 1 {
 			b.App().filterHistory.Push(b.CmdBuff().GetText())
 		}
@@ -368,6 +378,7 @@ func (b *Browser) TableNoData(mdata *model1.TableData) {
 		}
 		b.refreshActions()
 		b.UpdateUI(cdata, mdata)
+		b.focusContext()
 	})
 }
 
@@ -398,6 +409,7 @@ func (b *Browser) TableDataChanged(mdata *model1.TableData) {
 		}
 		b.refreshActions()
 		b.UpdateUI(cdata, mdata)
+		b.focusContext()
 	})
 }
 
@@ -668,7 +680,10 @@ func (b *Browser) setNamespace(ns string) {
 
 func (b *Browser) defaultContext() context.Context {
 	ctx := context.WithValue(context.Background(), internal.KeyFactory, b.app.factory)
-	ctx = context.WithValue(ctx, internal.KeyCtxFactories, b.app.ctxFactories)
+	// Contexts come from the kubeconfig, listing them per context yields duplicates.
+	if b.GVR() != client.CtGVR {
+		ctx = context.WithValue(ctx, internal.KeyCtxFactories, b.app.ctxFactories)
+	}
 	ctx = context.WithValue(ctx, internal.KeyGVR, b.GVR())
 	ctx = context.WithValue(ctx, internal.KeyPath, b.Path)
 	if internal.IsLabelSelector(b.CmdBuff().GetText()) {
@@ -781,7 +796,7 @@ func (b *Browser) namespaceActions(aa *ui.KeyActions) {
 // context, like number keys do for namespaces.
 func (b *Browser) contextActions(aa *ui.KeyActions) {
 	cf := b.app.ctxFactories
-	if !cf.IsMulti() || b.GetTable().Path != "" {
+	if !cf.IsMulti() || b.GetTable().Path != "" || b.GVR() == client.CtGVR {
 		return
 	}
 	aa.Add(ui.AltNumKeys[0], ui.NewKeyAction("all contexts", b.switchContextFilterCmd, true))

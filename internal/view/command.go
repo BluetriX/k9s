@@ -205,6 +205,8 @@ func (c *Command) run(p *cmd.Interpreter, fqn string, clearStack, pushCmd bool) 
 			slog.Error("Unable to switch context", slogs.Error, err)
 			return err
 		}
+		// An explicit context leaves multi-context mode.
+		c.app.ctxFactories.Reset(c.app.factory)
 		if err := c.app.switchContext(p, false); err != nil {
 			return err
 		}

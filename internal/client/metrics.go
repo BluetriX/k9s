@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"sync"
 	"time"
 
 	v1 "k8s.io/api/core/v1"
@@ -23,21 +24,33 @@ const (
 	metricsPageSize int64 = 500
 )
 
-// MetricsDial tracks global metric server handle.
-var MetricsDial *MetricsServer
+// metricsDials tracks one metric server handle per connection. Several
+// connections are live at once in multi-context views.
+var (
+	metricsDials = make(map[Connection]*MetricsServer)
+	metricsMx    sync.Mutex
+)
 
-// DialMetrics dials the metrics server.
+// DialMetrics dials the metrics server of a given connection.
 func DialMetrics(c Connection) *MetricsServer {
-	if MetricsDial == nil {
-		MetricsDial = NewMetricsServer(c)
+	metricsMx.Lock()
+	defer metricsMx.Unlock()
+
+	m, ok := metricsDials[c]
+	if !ok {
+		m = NewMetricsServer(c)
+		metricsDials[c] = m
 	}
 
-	return MetricsDial
+	return m
 }
 
-// ResetMetrics resets the metric server handle.
+// ResetMetrics resets all metric server handles.
 func ResetMetrics() {
-	MetricsDial = nil
+	metricsMx.Lock()
+	defer metricsMx.Unlock()
+
+	clear(metricsDials)
 }
 
 // MetricsServer serves cluster metrics for nodes and pods.

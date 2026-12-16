@@ -18,6 +18,7 @@ type SelectTable struct {
 	marks      sets.Set[string]
 	selFgColor tcell.Color
 	selBgColor tcell.Color
+	onSelect   func()
 }
 
 // SetModel sets the table model.
@@ -28,6 +29,11 @@ func (s *SelectTable) SetModel(m Tabular) {
 // GetModel returns the current model.
 func (s *SelectTable) GetModel() Tabular {
 	return s.model
+}
+
+// SetOnSelect sets a callback fired when the selected row changes.
+func (s *SelectTable) SetOnSelect(f func()) {
+	s.onSelect = f
 }
 
 // ClearSelection reset selected row.
@@ -124,6 +130,9 @@ func (s *SelectTable) selectionChanged(r, c int) {
 		s.SetSelectedStyle(
 			tcell.StyleDefault.Foreground(s.selFgColor).
 				Background(cell.Color).Attributes(tcell.AttrBold))
+	}
+	if s.onSelect != nil {
+		s.onSelect()
 	}
 }
 

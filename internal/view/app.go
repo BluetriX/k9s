@@ -57,6 +57,9 @@ type App struct {
 	cmdHistory    *model.History
 	filterHistory *model.History
 	conRetry      int32
+	focusCtx      atomic.Pointer[string]
+	focusTimer    *time.Timer
+	nsSearch      atomic.Int64
 	showHeader    bool
 	showLogo      bool
 	showCrumbs    bool
@@ -86,8 +89,8 @@ func (a *App) ReloadStyles() {
 
 // UpdateClusterInfo updates clusterInfo panel
 func (a *App) UpdateClusterInfo() {
-	if a.factory != nil {
-		a.clusterModel.Reset(a.factory)
+	if f := a.focusFactory(); f != nil && a.clusterModel != nil {
+		a.clusterModel.Reset(f)
 	}
 }
 
@@ -523,7 +526,7 @@ func (a *App) switchContext(ci *cmd.Interpreter, force bool) error {
 		a.ReloadStyles()
 		a.gotoResource(a.Config.ActiveView(), "", true, true)
 		if a.clusterModel != nil {
-			go a.clusterModel.Reset(a.factory)
+			go a.UpdateClusterInfo()
 		}
 	}
 
@@ -537,6 +540,12 @@ func (a *App) useContexts(spec string) error {
 	if err != nil {
 		return err
 	}
+
+	return a.activateContexts(names)
+}
+
+// activateContexts activates the given contexts, the first one is the primary.
+func (a *App) activateContexts(names []string) error {
 	if len(names) == 1 {
 		a.ctxFactories.Reset(a.factory)
 		return useContext(a, names[0])
@@ -558,6 +567,7 @@ func (a *App) useContexts(spec string) error {
 		}
 		others[name] = f
 	}
+	a.focusCtx.Store(nil)
 	// Register before switching, the new view picks the factories up on start.
 	a.ctxFactories.Set(names, a.factory, others)
 	if err := useContext(a, names[0]); err != nil {
@@ -797,7 +807,7 @@ func (a *App) toggleCrumbsCmd(evt *tcell.EventKey) *tcell.EventKey {
 
 func (a *App) gotoCmd(evt *tcell.EventKey) *tcell.EventKey {
 	if a.CmdBuff().IsActive() && !a.CmdBuff().Empty() {
-		a.gotoResource(a.GetCmd(), "", true, true)
+		a.gotoTyped(a.GetCmd())
 		a.ResetCmd()
 		return nil
 	}

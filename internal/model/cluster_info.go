@@ -76,7 +76,6 @@ func (c *ClusterMeta) Deltas(n *ClusterMeta) bool {
 // ClusterInfo models cluster metadata.
 type ClusterInfo struct {
 	cluster   *Cluster
-	factory   dao.Factory
 	data      *ClusterMeta
 	version   string
 	cfg       *config.K9s
@@ -88,7 +87,6 @@ type ClusterInfo struct {
 // NewClusterInfo returns a new instance.
 func NewClusterInfo(f dao.Factory, v string, cfg *config.K9s) *ClusterInfo {
 	c := ClusterInfo{
-		factory: f,
 		cluster: NewCluster(f),
 		data:    NewClusterMeta(),
 		version: v,
@@ -130,16 +128,20 @@ func (c *ClusterInfo) Reset(f dao.Factory) {
 
 // Refresh fetches the latest cluster meta.
 func (c *ClusterInfo) Refresh() {
+	c.mx.RLock()
+	cluster := c.cluster
+	c.mx.RUnlock()
+
 	data := NewClusterMeta()
-	if c.factory.Client().ConnectionOK() {
-		data.Context = c.cluster.ContextName()
-		data.Cluster = c.cluster.ClusterName()
-		data.User = c.cluster.UserName()
-		data.K8sVer = c.cluster.Version()
-		ctx, cancel := context.WithTimeout(context.Background(), c.cluster.factory.Client().Config().CallTimeout())
+	if cluster.factory.Client().ConnectionOK() {
+		data.Context = cluster.ContextName()
+		data.Cluster = cluster.ClusterName()
+		data.User = cluster.UserName()
+		data.K8sVer = cluster.Version()
+		ctx, cancel := context.WithTimeout(context.Background(), cluster.factory.Client().Config().CallTimeout())
 		defer cancel()
 		var mx client.ClusterMetrics
-		if err := c.cluster.Metrics(ctx, &mx); err == nil {
+		if err := cluster.Metrics(ctx, &mx); err == nil {
 			data.Cpu, data.Mem, data.Ephemeral = mx.PercCPU, mx.PercMEM, mx.PercEphemeral
 		}
 	}
@@ -157,14 +159,21 @@ func (c *ClusterInfo) Refresh() {
 		data.K9sLatest = ""
 	}
 
-	if c.data.Deltas(data) {
-		c.fireMetaChanged(c.data, data)
+	c.mx.Lock()
+	if c.cluster != cluster {
+		// The cluster was swapped while loading, a newer refresh reports it.
+		c.mx.Unlock()
+		return
+	}
+	prev := c.data
+	c.data = data
+	c.mx.Unlock()
+
+	if prev.Deltas(data) {
+		c.fireMetaChanged(prev, data)
 	} else {
 		c.fireNoMetaChanged(data)
 	}
-	c.mx.Lock()
-	c.data = data
-	c.mx.Unlock()
 }
 
 // AddListener adds a new model listener.

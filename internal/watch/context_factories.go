@@ -59,6 +59,20 @@ func (c *ContextFactories) Set(contexts []string, primary *Factory, others map[s
 	}
 }
 
+// Add activates one more context. It returns false if multi-context mode is off.
+func (c *ContextFactories) Add(name string, f *Factory) bool {
+	c.mx.Lock()
+	defer c.mx.Unlock()
+
+	if len(c.contexts) < 2 || slices.Contains(c.contexts, name) {
+		return false
+	}
+	c.contexts = append(c.contexts, name)
+	c.factories[name] = f
+
+	return true
+}
+
 // Reset stops all secondary factories and leaves multi-context mode.
 func (c *ContextFactories) Reset(primary *Factory) {
 	c.Set(nil, primary, nil)

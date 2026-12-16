@@ -6,7 +6,6 @@ package view
 import (
 	"fmt"
 	"log/slog"
-	"strings"
 
 	"github.com/derailed/k9s/internal/client"
 	"github.com/derailed/k9s/internal/config"
@@ -53,9 +52,13 @@ func (c *ClusterInfo) StylesChanged(s *config.Styles) {
 }
 
 func (c *ClusterInfo) hasMetrics() bool {
-	mx := c.app.Conn().HasMetrics()
+	conn := c.app.Conn()
+	if f := c.app.focusFactory(); f != nil {
+		conn = f.Client()
+	}
+	mx := conn.HasMetrics()
 	if mx {
-		auth, err := c.app.Conn().CanI("", client.NmxGVR, "", client.ListAccess)
+		auth, err := conn.CanI("", client.NmxGVR, "", client.ListAccess)
 		if err != nil {
 			slog.Warn("No nodes metrics access", slogs.Error, err)
 		}
@@ -113,20 +116,14 @@ func (*ClusterInfo) warnCell(s string, w bool) string {
 // ClusterInfoChanged notifies the cluster meta was changed.
 func (c *ClusterInfo) ClusterInfoChanged(prev, curr *model.ClusterMeta) {
 	c.app.QueueUpdateDraw(func() {
+		if c.app.ctxFactories.IsMulti() && curr.Context != client.NA && curr.Context != c.app.focusedContext() {
+			// Late update of a context that lost the focus.
+			return
+		}
 		c.Clear()
 		c.layout()
 
-		context := curr.Context
-		if cf := c.app.ctxFactories; cf.IsMulti() {
-			context = strings.Join(cf.Contexts(), ",")
-			if f := cf.Filter(); f != "" {
-				context = fmt.Sprintf("%s [%s]", context, f)
-			}
-		}
-		if ic := ui.ROIndicator(c.app.Config.IsReadOnly(), c.app.Config.K9s.UI.NoIcons); ic != "" {
-			context += " " + ic
-		}
-		row := c.setCell(0, context)
+		row := c.setCell(0, c.contextLabel(curr.Context))
 		row = c.setCell(row, curr.Cluster)
 		row = c.setCell(row, curr.User)
 		if curr.K9sLatest != "" {
@@ -145,6 +142,44 @@ func (c *ClusterInfo) ClusterInfoChanged(prev, curr *model.ClusterMeta) {
 		}
 		c.updateStyle()
 	})
+}
+
+// contextLabel returns the context to display. Multi-context views show the
+// focused context and how many others are active.
+func (c *ClusterInfo) contextLabel(name string) string {
+	if cf := c.app.ctxFactories; cf.IsMulti() {
+		name = c.app.focusedContext()
+		if cf.Filter() != "" {
+			name += " (filtered)"
+		} else {
+			name += fmt.Sprintf(" (+%d)", len(cf.Contexts())-1)
+		}
+	}
+	if ic := ui.ROIndicator(c.app.Config.IsReadOnly(), c.app.Config.K9s.UI.NoIcons); ic != "" {
+		name += " " + ic
+	}
+
+	return name
+}
+
+// focusChanged shows the focused context right away. Version and metrics are
+// blanked until the cluster model loaded them.
+func (c *ClusterInfo) focusChanged() {
+	f := c.app.focusFactory()
+	if f == nil {
+		return
+	}
+	cfg := f.Client().Config()
+	cluster, _ := cfg.CurrentClusterName()
+	user, _ := cfg.CurrentUserName()
+
+	c.Clear()
+	c.layout()
+	c.setCell(0, c.contextLabel(""))
+	c.setCell(1, cluster)
+	c.setCell(2, user)
+	c.setCell(3, c.app.version)
+	c.updateStyle()
 }
 
 const defconFmt = "%s %s level!"

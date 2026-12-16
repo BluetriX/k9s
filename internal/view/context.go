@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 
 	"github.com/derailed/k9s/internal/client"
 	"github.com/derailed/k9s/internal/dao"
+	"github.com/derailed/k9s/internal/model1"
 	"github.com/derailed/k9s/internal/slogs"
 	"github.com/derailed/k9s/internal/ui"
 	"github.com/derailed/k9s/internal/ui/dialog"
@@ -34,13 +37,15 @@ func NewContext(gvr *client.GVR) ResourceViewer {
 		ResourceViewer: NewBrowser(gvr),
 	}
 	c.GetTable().SetEnterFn(c.useCtx)
+	c.GetTable().SetDecorateFn(c.decorate)
 	c.AddBindKeysFn(c.bindKeys)
 
 	return &c
 }
 
 func (c *Context) bindKeys(aa *ui.KeyActions) {
-	aa.Delete(ui.KeyShiftA, tcell.KeyCtrlSpace, ui.KeySpace)
+	aa.Delete(ui.KeyShiftA)
+	aa.Add(ui.KeySpace, ui.NewKeyAction("Mark", c.GetTable().markCmd, true))
 	if !c.App().Config.IsReadOnly() {
 		c.bindDangerousKeys(aa)
 	}
@@ -134,13 +139,41 @@ func (c *Context) useCtx(app *App, _ ui.Tabular, gvr *client.GVR, path string) {
 		slogs.GVR, gvr,
 		slogs.FQN, path,
 	)
-	if err := app.useContexts(path); err != nil {
+	names := contextSelection(path, c.GetTable().GetSelectedItems(), app.Config.K9s.ActiveContextName())
+	if err := app.activateContexts(names); err != nil {
 		app.Flash().Err(err)
 		return
 	}
+	c.GetTable().ClearMarks()
 	c.App().clearHistory()
 	c.Refresh()
 	c.GetTable().Select(1, 0)
+}
+
+// decorate flags all active contexts, not just the primary one.
+func (c *Context) decorate(td *model1.TableData) {
+	active := c.App().ctxFactories.Contexts()
+	td.RowsRange(func(i int, re model1.RowEvent) bool {
+		if slices.Contains(active, re.Row.ID) && !strings.HasSuffix(re.Row.Fields[0], defaultNSIndicator) {
+			re.Row.Fields[0] += defaultNSIndicator
+			td.SetRow(i, &re)
+		}
+		return true
+	})
+}
+
+// contextSelection returns the contexts to activate: the marked ones or else
+// the selected one. The current context stays the primary one if it is marked.
+func contextSelection(selected string, marked []string, current string) []string {
+	if len(marked) == 0 {
+		return []string{selected}
+	}
+	names := slices.Sorted(slices.Values(marked))
+	if i := slices.Index(names, current); i > 0 {
+		names = slices.Insert(slices.Delete(names, i, i+1), 0, current)
+	}
+
+	return names
 }
 
 func useContext(app *App, name string) error {

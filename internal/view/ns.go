@@ -76,13 +76,20 @@ func (n *Namespace) decorate(td *model1.TableData) {
 	if n.App().Conn() == nil || td.RowCount() == 0 {
 		return
 	}
+	// Multi-context views have a leading CONTEXT column.
+	var nameCol int
+	if h := td.GetHeader(); len(h) > 0 && h[0].Name == model1.ContextCol {
+		nameCol = 1
+	}
 	// checks if all ns is in the list if not add it.
 	if _, ok := td.FindRow(client.NamespaceAll); !ok {
+		fields := make(model1.Fields, nameCol, nameCol+5)
+		fields = append(fields, client.NamespaceAll, "Active", "", "", "")
 		re := model1.RowEvent{
 			Kind: model1.EventUnchanged,
 			Row: model1.Row{
 				ID:     client.NamespaceAll,
-				Fields: model1.Fields{client.NamespaceAll, "Active", "", "", ""},
+				Fields: fields,
 				// A zero Age would disable timestamp sorting for the whole table.
 				Age: time.Now(),
 			},
@@ -97,10 +104,10 @@ func (n *Namespace) decorate(td *model1.TableData) {
 	td.RowsRange(func(i int, re model1.RowEvent) bool {
 		_, n := client.Namespaced(re.Row.ID)
 		if favs.Has(n) {
-			re.Row.Fields[0] += favNSIndicator
+			re.Row.Fields[nameCol] += favNSIndicator
 		}
 		if n == activeNS {
-			re.Row.Fields[0] += defaultNSIndicator
+			re.Row.Fields[nameCol] += defaultNSIndicator
 		}
 		re.Kind = model1.EventUnchanged
 		td.SetRow(i, &re)
