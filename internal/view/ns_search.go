@@ -239,11 +239,11 @@ func (a *App) openInContexts(line, ns string, contexts []string) {
 	if len(contexts) == 1 {
 		a.gotoResource(withContext(line, contexts[0]), "", true, true)
 	} else {
-		if err := a.useContexts(strings.Join(contexts, ",")); err != nil {
-			a.Flash().Err(err)
-			return
-		}
-		a.gotoResource(line, "", true, true)
+		a.activateContexts(contexts, func() {
+			a.gotoResource(line, "", true, true)
+			a.Flash().Infof("Namespace %q found in %s", ns, strings.Join(contexts, ", "))
+		})
+		return
 	}
 	a.Flash().Infof("Namespace %q found in %s", ns, strings.Join(contexts, ", "))
 }

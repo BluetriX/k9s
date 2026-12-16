@@ -140,14 +140,12 @@ func (c *Context) useCtx(app *App, _ ui.Tabular, gvr *client.GVR, path string) {
 		slogs.FQN, path,
 	)
 	names := contextSelection(path, c.GetTable().GetSelectedItems(), app.Config.K9s.ActiveContextName())
-	if err := app.activateContexts(names); err != nil {
-		app.Flash().Err(err)
-		return
-	}
-	c.GetTable().ClearMarks()
-	c.App().clearHistory()
-	c.Refresh()
-	c.GetTable().Select(1, 0)
+	app.activateContexts(names, func() {
+		c.GetTable().ClearMarks()
+		c.App().clearHistory()
+		c.Refresh()
+		c.GetTable().Select(1, 0)
+	})
 }
 
 // decorate flags all active contexts, not just the primary one.

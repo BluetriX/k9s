@@ -106,7 +106,12 @@ func (c *Command) contextCmd(p *cmd.Interpreter, pushCmd bool) error {
 	}
 
 	if ct != "" {
-		return c.app.useContexts(ct)
+		names, err := c.app.resolveContexts(ct)
+		if err != nil {
+			return err
+		}
+		c.app.activateContexts(names, nil)
+		return nil
 	}
 
 	gvr, v, comd, err := c.viewMetaFor(p)

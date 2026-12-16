@@ -537,52 +537,6 @@ func (a *App) switchContext(ci *cmd.Interpreter, force bool) error {
 	return nil
 }
 
-// useContexts activates several contexts at once. The first one becomes the
-// primary context, the others get their own connection and factory.
-func (a *App) useContexts(spec string) error {
-	names, err := a.resolveContexts(spec)
-	if err != nil {
-		return err
-	}
-
-	return a.activateContexts(names)
-}
-
-// activateContexts activates the given contexts, the first one is the primary.
-func (a *App) activateContexts(names []string) error {
-	if len(names) == 1 {
-		a.ctxFactories.Reset(a.factory)
-		return useContext(a, names[0])
-	}
-
-	ns := a.Config.ActiveNamespace()
-	others := make(map[string]*watch.Factory, len(names)-1)
-	for _, name := range names[1:] {
-		if f, ok := a.ctxFactories.FactoryFor(name); ok && f != a.factory {
-			others[name] = f
-			continue
-		}
-		f, err := a.newContextFactory(name, ns)
-		if err != nil {
-			for _, f := range others {
-				f.Terminate()
-			}
-			return err
-		}
-		others[name] = f
-	}
-	a.focusCtx.Store(nil)
-	// Register before switching, the new view picks the factories up on start.
-	a.ctxFactories.Set(names, a.factory, others)
-	if err := useContext(a, names[0]); err != nil {
-		a.ctxFactories.Reset(a.factory)
-		return err
-	}
-	a.Flash().Infof("Using contexts %s", strings.Join(names, ","))
-
-	return nil
-}
-
 // factoryFor returns the factory of the context a row path belongs to and the
 // path without its context prefix. Plain paths resolve to the app factory.
 func (a *App) factoryFor(path string) (*watch.Factory, string) {
