@@ -60,6 +60,7 @@ type App struct {
 	focusCtx      atomic.Pointer[string]
 	focusTimer    *time.Timer
 	nsSearch      atomic.Int64
+	nsIndex       nsIndex
 	showHeader    bool
 	showLogo      bool
 	showCrumbs    bool
@@ -207,6 +208,7 @@ func (a *App) suggestCommand() model.SuggestionFunc {
 	}
 
 	return func(s string) (entries sort.StringSlice) {
+		a.refreshNSIndex()
 		if s == "" {
 			if a.cmdHistory.Empty() {
 				return
@@ -226,10 +228,12 @@ func (a *App) suggestCommand() model.SuggestionFunc {
 			slog.Error("Failed to obtain list of namespaces", slogs.Error, err)
 		}
 		entries = append(entries, cmd.SuggestSubCommand(s, namespaceNames, contextNames)...)
+		entries.Sort()
+		// Namespaces of the current context come first, then all others.
+		entries = append(entries, suggestOtherNS(s, entries, a.nsIndex.names())...)
 		if len(entries) == 0 {
 			return nil
 		}
-		entries.Sort()
 		return
 	}
 }

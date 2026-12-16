@@ -248,19 +248,25 @@ func (a *App) openInContexts(line, ns string, contexts []string) {
 	a.Flash().Infof("Namespace %q found in %s", ns, strings.Join(contexts, ", "))
 }
 
+// dialContext returns a short-lived client that leaves the active connections alone.
+func (a *App) dialContext(contextName string, timeout time.Duration) (kubernetes.Interface, error) {
+	cfg := client.NewConfig(a.Conn().Config().Flags())
+	if err := cfg.SwitchContext(contextName); err != nil {
+		return nil, err
+	}
+	rc, err := cfg.RESTConfig()
+	if err != nil {
+		return nil, err
+	}
+	rc.Timeout = timeout
+
+	return kubernetes.NewForConfig(rc)
+}
+
 // probeNS looks a namespace up without touching the active connections.
 func (a *App) probeNS(ctx context.Context, contextName, ns string) nsState {
 	err := func() error {
-		cfg := client.NewConfig(a.Conn().Config().Flags())
-		if err := cfg.SwitchContext(contextName); err != nil {
-			return err
-		}
-		rc, err := cfg.RESTConfig()
-		if err != nil {
-			return err
-		}
-		rc.Timeout = nsProbeTimeout
-		dial, err := kubernetes.NewForConfig(rc)
+		dial, err := a.dialContext(contextName, nsProbeTimeout)
 		if err != nil {
 			return err
 		}
